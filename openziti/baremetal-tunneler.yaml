@@ -49,6 +49,12 @@
       become: true
       when: ansible_os_family == 'RedHat'
 
+    - name: Update apt repos/cache (Debian)
+      ansible.builtin.apt:
+        update_cache: true
+      become: true
+      when: ansible_os_family == 'Debian'
+
     - name: Install ziti-edge-tunnel
       ansible.builtin.package:
         name:
