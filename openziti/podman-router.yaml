@@ -1,0 +1,67 @@
+# --- DESCRIPTION ---
+# Creates a data directory and deploys a openziti router as podman contianer.
+# OpenZiti docs: https://netfoundry.io/docs/openziti/how-to-guides/deployments/docker/router
+# Inspired from https://get.openziti.io/dist/docker-images/ziti-router/compose.yml
+
+- name: Install OpenZiti router via Podman
+  gather_facts: false
+  hosts:
+    - your_server
+# --- VARS ---
+#   vars:
+#     podman_user: "podman"                               # [Required] Which user should run the podman container.
+#     openziti:
+#       router:
+#         version: 2.0.9                                  # [Optional] Specify the openziti version (aka the container image label) to use. Defaults to `latest`.
+#         data_dir: /app/ziti-router                      # [Required] Directory to store the container data
+#         container_network: host                         # [Optional] Specify a custom container network/mode to use. Defaults to `host`.
+#         container_name: ziti-router                     # [Optional] Set a custom name for the container. Defaults to `ziti-router`.
+#         type: edge                                      # [Optional] Router type: `edge` or `fabric`. Defaults to `edge`.
+#         mode: host                                      # [Optional] Possible modes: none, host, tproxy, tproxy. Defaults to `host`.
+#         advertised_address: router.example.com          # [Required] Domain name for this router
+#         advertised_port: 3022                           # [Optional] Exposed port for this router. Defaults to `3022`.
+#         ctrl_advertised_address: ctrl.example.com       # [Required] Domain name of the controller
+#         ctrl_advertised_port: 1280                      # [Optional] Exposed port of the controller. Defatuls to `1280`.
+#     ziti_enroll_token: "<TOKEN>"                        # [Required] JWT-Enrollment token for the router
+
+  tasks:
+    - name: Create data directory
+      ansible.builtin.file:
+        group: "{{ podman_user }}"
+        owner: "{{ podman_user }}"
+        path: "{{ openziti.router.data_dir }}"
+        state: directory
+      become: true
+
+    - name: Create tunneler container
+      containers.podman.podman_container:
+        env:
+          ZITI_CTRL_ADVERTISED_ADDRESS: "{{ openziti.router.ctrl_advertised_address }}"
+          ZITI_CTRL_ADVERTISED_PORT: "{{ openziti.router.ctrl_advertised_port | default('1280') }}"
+          ZITI_ENROLL_TOKEN: "{{ ziti_enroll_token }}"
+          ZITI_ROUTER_ADVERTISED_ADDRESS: "{{ openziti.router.advertised_address }}"
+          ZITI_ROUTER_PORT: "{{ openziti.router.advertised_port | default('3022') }}"
+          ZITI_ROUTER_MODE: "{{ openziti.router.mode | default('host') }}"
+          ZITI_BOOTSTRAP: "true"                           # bootstrap the router if "true"
+          ZITI_BOOTSTRAP_CONFIG: "true"                    # make config file from env vars and defaults if "true," overwrite if "force"; requires ZITI_BOOTSTRAP=true
+          ZITI_BOOTSTRAP_ENROLLMENT: "true"                # enroll with controller if "true," overwrite if "force"; requires ZITI_BOOTSTRAP=true
+          ZITI_AUTO_RENEW_CERTS: "true"                    # renew certs every startup
+          ZITI_ROUTER_TYPE: "{{ openziti.router.type | default('edge') }}"
+          ZITI_BOOTSTRAP_CONFIG_ARGS: ""                   # additional arguments to "ziti create config ${ZITI_ROUTER_TYPE:-edge} --tunnelerMode ${ZITI_ROUTER_MODE:-host}"
+        image: "docker.io/openziti/ziti-router:{{ openziti.router.version | default('latest') }}"
+        name: "{{ openziti.router.container_name | default('ziti-router') }}"
+        network: "{{ openziti.router.container_network | default('host') }}"
+        restart_policy: "always"
+        state: "started"
+        pull: newer
+        user: "2171:2171"
+        userns: "keep-id:uid=2171,gid=2171"
+        volume:
+          - "{{ openziti.router.data_dir }}:/ziti-router:z"
+        healthcheck: "ziti agent stats"
+        healthcheck_interval: "3s"
+        healthcheck_retries: 5
+        healthcheck_start_period: "15s"
+        healthcheck_timeout: "3s"
+      become: true
+      become_user: "{{ podman_user }}"
